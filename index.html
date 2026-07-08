@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BioMap — GBIF Biodiversity Viewer</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+<style>
+  :root{
+    --bg:#0f1512; --panel:#151d19; --panel-2:#1b2621; --line:#27352e;
+    --ink:#e8f0ea; --muted:#93a79b; --accent:#4ade80; --accent-2:#22c55e;
+    --chip:#1f2b25; --danger:#f87171;
+    --shadow:0 8px 30px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg); color:var(--ink); overflow:hidden;
+  }
+  #app{display:grid; grid-template-columns:360px 1fr; height:100vh}
+
+  /* Sidebar */
+  #side{
+    background:var(--panel); border-right:1px solid var(--line);
+    display:flex; flex-direction:column; min-height:0;
+  }
+  .brand{padding:16px 18px 12px; border-bottom:1px solid var(--line)}
+  .brand h1{font-size:18px; margin:0; letter-spacing:.2px; display:flex; align-items:center; gap:8px}
+  .brand h1 .leaf{color:var(--accent)}
+  .brand p{margin:4px 0 0; font-size:12px; color:var(--muted)}
+
+  .search-wrap{padding:14px 16px 8px}
+  .search-box{position:relative}
+  .search-box input{
+    width:100%; padding:11px 12px 11px 36px; border-radius:10px;
+    background:var(--panel-2); border:1px solid var(--line); color:var(--ink);
+    font-size:14px; outline:none;
+  }
+  .search-box input:focus{border-color:var(--accent-2)}
+  .search-box .ico{position:absolute; left:11px; top:50%; transform:translateY(-50%); color:var(--muted)}
+  .chips{display:flex; flex-wrap:wrap; gap:6px; margin-top:10px}
+  .chip{
+    font-size:12px; padding:5px 9px; border-radius:999px; cursor:pointer;
+    background:var(--chip); border:1px solid var(--line); color:var(--muted);
+  }
+  .chip:hover{color:var(--ink); border-color:var(--accent-2)}
+
+  .results{flex:1; overflow-y:auto; padding:6px 10px 14px; min-height:0}
+  .hint{color:var(--muted); font-size:13px; padding:18px 8px; text-align:center; line-height:1.5}
+  .res{
+    padding:10px 12px; border-radius:10px; cursor:pointer; border:1px solid transparent;
+    display:flex; flex-direction:column; gap:3px;
+  }
+  .res:hover{background:var(--panel-2)}
+  .res.active{background:var(--panel-2); border-color:var(--accent-2)}
+  .res .sci{font-style:italic; font-size:14px}
+  .res .com{font-size:12.5px; color:var(--muted)}
+  .res .meta{display:flex; gap:6px; margin-top:2px; align-items:center; flex-wrap:wrap}
+  .badge{font-size:10.5px; padding:2px 7px; border-radius:999px; background:var(--chip); color:var(--muted); border:1px solid var(--line)}
+  .badge.rank{color:var(--accent)}
+  .badge.king{text-transform:capitalize}
+
+  .foot{padding:10px 16px; border-top:1px solid var(--line); font-size:11px; color:var(--muted)}
+  .foot a{color:var(--accent)}
+
+  /* Map area */
+  #main{position:relative; min-width:0}
+  #map{position:absolute; inset:0; background:#0b100e}
+
+  .infocard{
+    position:absolute; top:14px; left:14px; z-index:600; width:min(340px, calc(100% - 28px));
+    background:rgba(21,29,25,.94); backdrop-filter:blur(6px);
+    border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow);
+    padding:14px 16px; display:none;
+  }
+  .infocard.show{display:block}
+  .infocard .close{position:absolute; top:10px; right:12px; cursor:pointer; color:var(--muted); font-size:16px}
+  .infocard h2{margin:0 0 2px; font-size:17px; font-style:italic}
+  .infocard .common{font-size:13px; color:var(--muted); margin-bottom:8px}
+  .infocard .class{font-size:11.5px; color:var(--muted); line-height:1.6; word-break:break-word}
+  .infocard .count{margin-top:10px; font-size:13px}
+  .infocard .count b{color:var(--accent); font-size:15px}
+  .infocard .links{margin-top:10px; display:flex; gap:10px}
+  .infocard .links a{font-size:12px; color:var(--accent); text-decoration:none}
+  .infocard .links a:hover{text-decoration:underline}
+
+  .controls{
+    position:absolute; bottom:16px; left:14px; z-index:600;
+    background:rgba(21,29,25,.94); backdrop-filter:blur(6px);
+    border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow);
+    padding:10px 12px; display:none; gap:12px; align-items:center; flex-wrap:wrap;
+  }
+  .controls.show{display:flex}
+  .controls label{font-size:11.5px; color:var(--muted); display:flex; align-items:center; gap:6px}
+  .controls select, .controls .seg{
+    background:var(--panel-2); color:var(--ink); border:1px solid var(--line);
+    border-radius:8px; font-size:12px; padding:5px 8px;
+  }
+  .seg{display:inline-flex; padding:2px; gap:2px}
+  .seg button{
+    background:transparent; border:0; color:var(--muted); font-size:12px;
+    padding:4px 10px; border-radius:6px; cursor:pointer;
+  }
+  .seg button.on{background:var(--accent-2); color:#06210f; font-weight:600}
+  .controls input[type=range]{width:90px; accent-color:var(--accent-2)}
+
+  .legend{
+    position:absolute; bottom:16px; right:14px; z-index:600;
+    background:rgba(21,29,25,.94); border:1px solid var(--line); border-radius:12px;
+    padding:9px 12px; font-size:11px; color:var(--muted); display:none;
+  }
+  .legend.show{display:block}
+  .legend .bar{height:8px; width:150px; border-radius:4px; margin:6px 0 4px;
+    background:linear-gradient(90deg,#feeaa7,#f6b73c,#e8590c,#a51d1d)}
+  .legend .ends{display:flex; justify-content:space-between}
+
+  .toast{
+    position:absolute; top:14px; left:50%; transform:translateX(-50%); z-index:800;
+    background:var(--panel-2); border:1px solid var(--line); border-radius:10px;
+    padding:8px 14px; font-size:13px; box-shadow:var(--shadow); display:none;
+  }
+  .toast.show{display:block}
+  .toast.err{border-color:var(--danger); color:#fecaca}
+
+  .spinner{display:inline-block; width:13px; height:13px; border:2px solid var(--line);
+    border-top-color:var(--accent); border-radius:50%; animation:spin .7s linear infinite; vertical-align:-2px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* Leaflet popup theming */
+  .leaflet-popup-content-wrapper{background:var(--panel-2); color:var(--ink); border-radius:10px}
+  .leaflet-popup-tip{background:var(--panel-2)}
+  .leaflet-popup-content{margin:10px 12px; font-size:12.5px; line-height:1.5}
+  .leaflet-popup-content .rec-title{font-style:italic; color:var(--accent); font-weight:600}
+  .leaflet-popup-content a{color:var(--accent)}
+  .leaflet-container{background:#0b100e}
+
+  @media (max-width:720px){
+    #app{grid-template-columns:1fr; grid-template-rows:46vh 54vh}
+    #side{border-right:0; border-bottom:1px solid var(--line)}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="brand">
+      <h1><span class="leaf">&#127807;</span> BioMap</h1>
+      <p>Search any species and map where it has been observed. Powered by GBIF.</p>
+    </div>
+    <div class="search-wrap">
+      <div class="search-box">
+        <span class="ico">&#128269;</span>
+        <input id="q" type="text" autocomplete="off" spellcheck="false"
+               placeholder="Search species (e.g. red fox, Panthera leo)&hellip;" />
+      </div>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="results" id="results">
+      <div class="hint">Type a common or scientific name to begin.<br />Try one of the examples above.</div>
+    </div>
+    <div class="foot">
+      Data: <a href="https://www.gbif.org" target="_blank" rel="noopener">GBIF.org</a> &middot;
+      Map: <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>,
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OSM</a>
+    </div>
+  </aside>
+
+  <main id="main">
+    <div id="map"></div>
+
+    <div class="infocard" id="infocard">
+      <span class="close" id="cardClose">&times;</span>
+      <h2 id="cardSci"></h2>
+      <div class="common" id="cardCommon"></div>
+      <div class="class" id="cardClass"></div>
+      <div class="count" id="cardCount"></div>
+      <div class="links" id="cardLinks"></div>
+    </div>
+
+    <div class="controls" id="controls">
+      <label>View
+        <span class="seg" id="segView">
+          <button data-mode="hex" class="on">Heatmap</button>
+          <button data-mode="point">Points</button>
+        </span>
+      </label>
+      <label>Palette
+        <select id="palette">
+          <option value="classic">Fire</option>
+          <option value="purpleYellow">Purple&ndash;Yellow</option>
+          <option value="green">Green</option>
+          <option value="viridis">Viridis</option>
+        </select>
+      </label>
+      <label>Opacity
+        <input type="range" id="opacity" min="0.2" max="1" step="0.05" value="0.85" />
+      </label>
+    </div>
+
+    <div class="legend" id="legend">
+      Record density
+      <div class="bar"></div>
+      <div class="ends"><span>fewer</span><span>more</span></div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+(function(){
+  "use strict";
+  var API = "https://api.gbif.org/v1";
+  var TILES = "https://api.gbif.org/v2/map/occurrence/density";
+  var BACKBONE = "d7dddbf4-2cf0-4f39-9b2a-bb099caae36c"; // GBIF Backbone Taxonomy dataset
+
+  var EXAMPLES = [
+    {label:"Monarch butterfly", q:"monarch butterfly"},
+    {label:"Lion", q:"Panthera leo"},
+    {label:"Bald eagle", q:"bald eagle"},
+    {label:"Ginkgo", q:"Ginkgo biloba"},
+    {label:"Octopus", q:"Octopus vulgaris"}
+  ];
+
+  // ---- State ----
+  var state = { taxonKey:null, species:null, mode:"hex", palette:"classic", opacity:0.85, layer:null };
+
+  // ---- DOM ----
+  var $ = function(id){ return document.getElementById(id); };
+  var qInput=$("q"), results=$("results"), chips=$("chips"),
+      infocard=$("infocard"), controls=$("controls"), legend=$("legend"), toast=$("toast");
+
+  // ---- Map ----
+  var map = L.map("map", { worldCopyJump:true, minZoom:1, maxZoom:14 }).setView([20,0], 2);
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+    attribution:'&copy; OpenStreetMap &copy; CARTO', subdomains:"abcd", maxZoom:19
+  }).addTo(map);
+
+  // ---- Helpers ----
+  var toastTimer;
+  function showToast(msg, isErr){
+    toast.innerHTML = msg;
+    toast.className = "toast show" + (isErr ? " err" : "");
+    clearTimeout(toastTimer);
+    if(!/spinner/.test(msg)) toastTimer = setTimeout(hideToast, 2600);
+  }
+  function hideToast(){ toast.className = "toast"; }
+
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
+
+  function engVernacular(rec){
+    var vs = rec.vernacularNames || [];
+    var en = vs.filter(function(v){ return v.language === "eng"; });
+    return (en[0] || vs[0] || {}).vernacularName || "";
+  }
+  function backboneKey(rec){ return rec.nubKey || rec.key; }
+
+  var RANK_ORDER = {SPECIES:0, GENUS:1, SUBSPECIES:2, VARIETY:3, FAMILY:4};
+  function rankScore(r){ return RANK_ORDER[r] != null ? RANK_ORDER[r] : 5; }
+
+  // ---- Search ----
+  var searchTimer, activeReq = 0;
+  function onType(){
+    clearTimeout(searchTimer);
+    var term = qInput.value.trim();
+    if(term.length < 2){ renderHint("Type a common or scientific name to begin."); return; }
+    searchTimer = setTimeout(function(){ doSearch(term); }, 280);
+  }
+
+  function doSearch(term){
+    var reqId = ++activeReq;
+    results.innerHTML = '<div class="hint"><span class="spinner"></span> Searching&hellip;</div>';
+    var url = API + "/species/search?datasetKey=" + BACKBONE +
+              "&status=ACCEPTED&limit=25&q=" + encodeURIComponent(term);
+    fetch(url).then(function(r){ return r.json(); }).then(function(d){
+      if(reqId !== activeReq) return; // stale
+      var list = (d.results || []).filter(function(r){ return backboneKey(r); });
+      // Prefer species-level and results that carry a common name.
+      list.sort(function(a,b){
+        var ra=rankScore(a.rank), rb=rankScore(b.rank);
+        if(ra !== rb) return ra - rb;
+        var va = engVernacular(a)?0:1, vb = engVernacular(b)?0:1;
+        return va - vb;
+      });
+      renderResults(list.slice(0, 18));
+    }).catch(function(){
+      if(reqId !== activeReq) return;
+      renderHint("Search failed. Check your connection and try again.");
+    });
+  }
+
+  function renderHint(msg){ results.innerHTML = '<div class="hint">' + msg + '</div>'; }
+
+  function renderResults(list){
+    if(!list.length){ renderHint("No matches. Try a different spelling or a scientific name."); return; }
+    results.innerHTML = "";
+    list.forEach(function(rec){
+      var key = backboneKey(rec);
+      var el = document.createElement("div");
+      el.className = "res" + (key === state.taxonKey ? " active" : "");
+      var common = engVernacular(rec);
+      el.innerHTML =
+        '<div class="sci">' + esc(rec.canonicalName || rec.scientificName) + '</div>' +
+        (common ? '<div class="com">' + esc(common) + '</div>' : '') +
+        '<div class="meta">' +
+          '<span class="badge rank">' + esc((rec.rank||"").toLowerCase()) + '</span>' +
+          (rec.kingdom ? '<span class="badge king">' + esc(rec.kingdom) + '</span>' : '') +
+          (rec.class ? '<span class="badge">' + esc(rec.class) + '</span>' : '') +
+        '</div>';
+      el.onclick = function(){ selectSpecies(key, rec); };
+      results.appendChild(el);
+    });
+  }
+
+  // ---- Selection ----
+  function selectSpecies(key, rec){
+    state.taxonKey = key;
+    state.species = rec;
+    location.hash = "taxon=" + key;
+    Array.prototype.forEach.call(results.querySelectorAll(".res"), function(n){ n.classList.remove("active"); });
+    updateInfoCard(rec, key);
+    drawLayer();
+    fetchCount(key);
+    controls.classList.add("show");
+    legend.classList.add("show");
+    // Re-highlight matching row if present
+    Array.prototype.forEach.call(results.querySelectorAll(".res"), function(n){
+      if(n.querySelector(".sci") && rec && n.querySelector(".sci").textContent === (rec.canonicalName||rec.scientificName))
+        n.classList.add("active");
+    });
+  }
+
+  function updateInfoCard(rec, key){
+    infocard.classList.add("show");
+    $("cardSci").textContent = rec.canonicalName || rec.scientificName || "";
+    var common = engVernacular(rec);
+    $("cardCommon").textContent = common || "";
+    $("cardCommon").style.display = common ? "block" : "none";
+    var chain = [rec.kingdom, rec.phylum, rec.class, rec.order, rec.family].filter(Boolean);
+    $("cardClass").textContent = chain.join("  ›  ");
+    $("cardCount").innerHTML = '<span class="spinner"></span> counting records&hellip;';
+    $("cardLinks").innerHTML =
+      '<a href="https://www.gbif.org/species/' + key + '" target="_blank" rel="noopener">GBIF species page &#8599;</a>' +
+      '<a href="https://www.gbif.org/occurrence/map?taxon_key=' + key + '" target="_blank" rel="noopener">Occurrences &#8599;</a>';
+  }
+
+  function fetchCount(key){
+    var url = API + "/occurrence/search?taxonKey=" + key + "&hasCoordinate=true&limit=0";
+    fetch(url).then(function(r){ return r.json(); }).then(function(d){
+      if(state.taxonKey !== key) return;
+      var n = d.count || 0;
+      $("cardCount").innerHTML = '<b>' + n.toLocaleString() + '</b> georeferenced records';
+    }).catch(function(){
+      if(state.taxonKey !== key) return;
+      $("cardCount").textContent = "Record count unavailable.";
+    });
+  }
+
+  // ---- Density layer ----
+  function styleName(){
+    // point styles vs poly styles differ by suffix
+    var suffix = state.mode === "point" ? ".point" : ".poly";
+    var base = state.palette === "classic" ? "classic" : state.palette;
+    // viridis only exists as poly; fall back for points
+    if(state.palette === "viridis" && state.mode === "point") base = "classic";
+    return base + suffix;
+  }
+
+  function tileUrl(){
+    var params = [
+      "srs=EPSG:3857",
+      "taxonKey=" + state.taxonKey,
+      "style=" + styleName()
+    ];
+    if(state.mode === "hex"){ params.push("bin=hex"); params.push("hexPerTile=51"); }
+    return TILES + "/{z}/{x}/{y}@1x.png?" + params.join("&");
+  }
+
+  function drawLayer(){
+    if(state.layer){ map.removeLayer(state.layer); state.layer = null; }
+    if(!state.taxonKey) return;
+    state.layer = L.tileLayer(tileUrl(), {
+      tileSize:512, zoomOffset:-1, opacity:state.opacity, updateWhenIdle:false,
+      attribution:"Occurrence density &copy; GBIF"
+    });
+    state.layer.addTo(map);
+  }
+
+  // ---- Click to inspect nearby records ----
+  map.on("click", function(e){
+    if(!state.taxonKey) return;
+    var lat = e.latlng.lat, lng = ((e.latlng.lng + 540) % 360) - 180; // normalize
+    var radius = Math.max(5, Math.round(600 / Math.pow(2, map.getZoom()))); // km, tighter as you zoom
+    var popup = L.popup({maxWidth:280}).setLatLng(e.latlng)
+      .setContent('<span class="spinner"></span> Looking up records&hellip;').openOn(map);
+    var url = API + "/occurrence/search?taxonKey=" + state.taxonKey +
+              "&hasCoordinate=true&limit=4&geoDistance=" + lat.toFixed(4) + "," + lng.toFixed(4) + "," + radius + "km";
+    fetch(url).then(function(r){ return r.json(); }).then(function(d){
+      var recs = d.results || [];
+      if(!recs.length){ popup.setContent("No records within ~" + radius + " km here."); return; }
+      var html = '<div class="rec-title">' + esc(state.species.canonicalName || "") + '</div>' +
+                 '<div style="color:var(--muted);margin:2px 0 6px">' +
+                 (d.count||recs.length).toLocaleString() + ' record(s) within ~' + radius + ' km</div>';
+      recs.forEach(function(r){
+        var date = r.eventDate ? String(r.eventDate).slice(0,10) : "no date";
+        var where = [r.locality, r.country].filter(Boolean).join(", ");
+        html += '<div style="margin-bottom:6px">' +
+          '&#128205; ' + esc(where || "unknown locality") + '<br>' +
+          '<span style="color:var(--muted)">' + esc(date) + ' &middot; ' +
+          esc((r.basisOfRecord||"").replace(/_/g," ").toLowerCase()) + '</span>' +
+          (r.key ? ' &middot; <a href="https://www.gbif.org/occurrence/' + r.key + '" target="_blank" rel="noopener">view</a>' : '') +
+          '</div>';
+      });
+      popup.setContent(html);
+    }).catch(function(){ popup.setContent("Lookup failed."); });
+  });
+
+  // ---- Controls ----
+  $("segView").addEventListener("click", function(e){
+    var btn = e.target.closest("button"); if(!btn) return;
+    Array.prototype.forEach.call(this.children, function(b){ b.classList.remove("on"); });
+    btn.classList.add("on");
+    state.mode = btn.getAttribute("data-mode");
+    drawLayer();
+  });
+  $("palette").addEventListener("change", function(){ state.palette = this.value; drawLayer(); });
+  $("opacity").addEventListener("input", function(){
+    state.opacity = parseFloat(this.value);
+    if(state.layer) state.layer.setOpacity(state.opacity);
+  });
+  $("cardClose").addEventListener("click", function(){ infocard.classList.remove("show"); });
+
+  qInput.addEventListener("input", onType);
+
+  // Example chips
+  EXAMPLES.forEach(function(ex){
+    var c = document.createElement("span");
+    c.className = "chip"; c.textContent = ex.label;
+    c.onclick = function(){ qInput.value = ex.q; onType(); qInput.focus(); };
+    chips.appendChild(c);
+  });
+
+  // ---- Restore from URL hash (shareable links) ----
+  function restoreFromHash(){
+    var m = /taxon=(\d+)/.exec(location.hash);
+    if(!m) return;
+    var key = parseInt(m[1], 10);
+    fetch(API + "/species/" + key).then(function(r){ return r.json(); }).then(function(rec){
+      if(rec && rec.key){
+        qInput.value = rec.canonicalName || rec.scientificName || "";
+        selectSpecies(key, rec);
+      }
+    }).catch(function(){});
+  }
+  restoreFromHash();
+
+  qInput.focus();
+})();
+</script>
+</body>
+</html>
